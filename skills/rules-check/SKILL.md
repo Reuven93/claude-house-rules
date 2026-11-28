@@ -12,7 +12,7 @@ Never keep a copy of the rules in this skill; always read the live ones.
    - Front chat on Sonnet; it only handed work on and reported (no planning, building or reviewing itself).
    - Plan came from the planner helper, shown word for word, and OK'd before building.
    - Handover check done in the plan (the handover skill's "before building" step).
-   - Builders table in the plan; independent pieces started in one message, up to 3-4, own worktree each.
+   - Builders table in the plan; builders = the pieces the work really has (never padded), each start group started in one message, up to 4, own worktree each; fewer only with a one-line reason.
    - Helper models fit the work; Opus only in the planner and reviewer helpers; Fable never used.
    - Plan and deliverable reviewed by the reviewer helper before shown, its review reported word for word with no added opinion (docs check if Claude Code; my own words given; derived work line-by-line)?
    - Tests only for what changed.
