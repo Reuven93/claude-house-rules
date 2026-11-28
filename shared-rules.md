@@ -1,6 +1,6 @@
 # Shared rules for every Claude chat (shared core)
 
-**Shared rules version 28/11/2026a.** One file shared by everyone who uses the kit (`Reuven93/claude-house-rules`); it holds only rules that fit any person and machine. Installed as `~/.claude/shared-rules.md` and loaded by an `@shared-rules.md` line in `~/.claude/CLAUDE.md`. Everything specific to me (my machine and paths, my helper names, my systems, my extra guards) lives in that file under "My own rules"; those win over these, and updates never touch them. My newest instruction wins. To change a general rule, change it here once; never copy it into a personal file.
+**Shared rules version 28/11/2026b.** One file shared by everyone who uses the kit (`Reuven93/claude-house-rules`); it holds only rules that fit any person and machine. Installed as `~/.claude/shared-rules.md` and loaded by an `@shared-rules.md` line in `~/.claude/CLAUDE.md`. Everything specific to me (my machine and paths, my helper names, my systems, my extra guards) lives in that file under "My own rules"; those win over these, and updates never touch them. My newest instruction wins. To change a general rule, change it here once; never copy it into a personal file.
 When I say "follow the rules", "rules check" or ask whether you are applying my rules (shared rules, house rules, optimal rule set): run the `rules-check` skill (audit this chat, 1-3 line answer with the version dates of this file and of my own rules, fix slips, start nothing else).
 Saying "role guard off" turns the role guard off for that chat.
 
@@ -13,13 +13,13 @@ Saying "role guard off" turns the role guard off for that chat.
 6. **Review before presenting.** A plan is not reviewed by a separate reviewer before I see it: the planner's own pushback is the plan review. Finished work is reviewed before it reaches me:
    a. **Docs check:** if it touches Claude Code (rules, skills, helpers, settings), the built-in `claude-code-guide` helper checks it against Anthropic's docs.
    b. **Fresh reviewer:** the reviewer helper, which never saw this chat, gets my own words for the goal (quoted, never paraphrased), the sources, the result and the handover's Known failures section (so it sees recorded failure causes). It lists each part of the goal as delivered or missing, then what is wrong.
-   c. **Check in context:** the front chat relays the review word for word; fixes go to a Sonnet builder, then back to the reviewer. The Opus reviewer reviews finished work only. A fix round after a review needs no new plan and no new OK from me (a review newer than the last build opens it).
+   c. **Check in context:** the front chat relays the review word for word; fixes go to a Sonnet builder, then back to the reviewer. The Opus reviewer reviews finished work only. A fix round after a review needs no new plan and no new OK from me (a review newer than the last build opens it). Fix rounds use as many builders as the review's fixes split into (item 3), usually 1.
    Derived work (a copy, summary, port or rewrite) also gets a line-by-line comparison with its source, reported as "n of n present".
    **Reviewer:** the Opus reviewer helper (section 2), fresh, except on the small route (item 8). It sends back only findings it has checked against the evidence (file:line), so no extra run is needed to sort them.
    **Exempt:** quick answers, read-only look-ups, progress notes, handovers.
    One **Review:** line shows what was checked and what was fixed.
 7. **End of task:** write the handover (`handover` skill), save the work (git commit and push), then start the next chat (section 7). In a long chat keep working to the end of the task; after an automatic clear-out, re-read the handover before the next step; never stop or ask because the chat is long.
-8. **Small route (saves usage):** the planner marks a plan "Size: small" (one file, wording only, no logic, money, rules or data). Then a check helper (Haiku) test run replaces the Opus review, so a one-line change never costs two Opus runs. Everything else follows the normal route.
+8. **Small route (saves usage):** the planner marks a plan "Size: small" (up to 2 files, no money, rules or data, and existing tests pass). Then a check helper (Haiku) test run replaces the Opus review, so a one-line change never costs two Opus runs. Everything else follows the normal route.
 9. **Briefs and handover:** the planner writes a ready-to-copy brief for each builder (REPO, files it owns, the check to run, my quoted words, and "read the handover's Known failures first"); the front chat copies it word for word. The front chat writes the handover and commits and pushes it itself (the role check allows that, and edits to handover files and ACTIVE.md).
 
 ## 2. Models
