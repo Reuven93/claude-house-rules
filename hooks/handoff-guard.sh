@@ -4,7 +4,7 @@
 #               archive_session (this chat): refused while a started chat is not yet moved out and checked.
 #   PostToolUse start_session -> child (+ carry:<handover path>); detach/move/get/list session -> ok; archive (this chat) -> archived;
 #               Edit/Write/Bash touching a handovers/ file -> hpath:<path>
-#   Stop        started chat not ok -> ask "move it out" again (max 2 send-backs in a row; "Holding: Reuven said" passes one turn);
+#   Stop        started chat not ok -> ask "move it out" again (max 2 send-backs in a row; "Holding: <who> said" passes one turn);
 #               then the reply needs "Archiving this chat" or "Staying: <why>"; Staying is refused when the new chat carries on from this chat's own handover.
 # State: ${CLAUDE_GUARD_STATE:-$HOME/.claude/guard-state}/handoff-<session>. Helper events (agent_id) are ignored.
 in=$(cat)
@@ -23,11 +23,14 @@ START=mcp__ccd_session__start_session; ARCH=mcp__ccd_session_mgmt__archive_sessi
 # a started chat has a real brief; an offer card is title only
 isbrief() { local r='"(prompt|brief|initial_message|message|task)"[[:space:]]*:[[:space:]]*"[^"]'; [[ $ti =~ $r ]]; }
 # archive of another chat is not "this chat"
-isself() { local r='"(session_id|sessionId|id)"[[:space:]]*:[[:space:]]*"([^"]*)"'; [[ $ti =~ $r ]] || return 0; [ "${BASH_REMATCH[2]//[^A-Za-z0-9-]/}" = "$sid" ]; }
+isself() { local r='"(session_id|sessionId|id)"[[:space:]]*:[[:space:]]*"([^"]*)"'; [[ $ti =~ $r ]] || return 0; [ "${BASH_REMATCH[2]}" = self ] && return 0; [ "${BASH_REMATCH[2]//[^A-Za-z0-9-]/}" = "$sid" ]; }
+HAND=mcp__ccd_session__hand_off_to_session
+# a tool_response that reports a refusal or error
+iserr() { local x=${in#*\"tool_response\"}; [ "$x" != "$in" ] || return 1; shopt -s nocasematch; local r='refus|error|denied|not allowed|failed'; [[ $x =~ $r ]]; local rc=$?; shopt -u nocasematch; return $rc; }
 block() { local m=${1//\\/\\\\}; m=${m//\"/\\\"}; printf '{"decision":"block","reason":"%s"}\n' "$m"; exit 0; }
 
 if [ "$ev" = PreToolUse ]; then
-  if [ "$t" = "$START" ]; then
+  if [ "$t" = "$START" ] || [ "$t" = "$HAND" ]; then
     if [[ $ti == *"ROLE: builder"* || $ti == *"REPORT BACK"* ]]; then
       echo "A piece of this chat's own task goes to a helper working in the background, not a new chat." >&2; exit 2
     fi
@@ -41,15 +44,20 @@ fi
 
 if [ "$ev" = PostToolUse ]; then
   case "$t" in
-    "$START")
-      isbrief || exit 0
+    "$START"|"$HAND")
+      [ "$t" = "$START" ] && { isbrief || exit 0; }
       tag child; untag ok
-      r='Carry on from[[:space:]]+([^ "\\]+)'; [[ $ti =~ $r ]] && tag "carry:${BASH_REMATCH[1]}" ;;
-    mcp__ccd_session_mgmt__detach_session|mcp__ccd_sidebar__move_sessions|mcp__ccd_session_mgmt__get_session|mcp__ccd_session_mgmt__list_sessions)
-      has child && tag ok ;;
+      r='Carry on from[[:space:]]+[`"'"'"']?([^ "\\`'"'"']+)'; [[ $ti =~ $r ]] && tag "carry:${BASH_REMATCH[1]}" ;;
+    # ok = moved out and checked: a successful detach of the new chat; get_session only after a refused/failed move
+    mcp__ccd_session_mgmt__detach_session|mcp__ccd_sidebar__move_sessions)
+      has child || exit 0
+      if iserr; then tag moveerr
+      elif [ "$t" = mcp__ccd_session_mgmt__detach_session ]; then tag ok; fi ;;
+    mcp__ccd_session_mgmt__get_session)
+      has child && has moveerr && ! iserr && tag ok ;;
     "$ARCH") isself && tag archived ;;
     Edit|Write|MultiEdit|Bash)
-      r='(/[^" ;\\]*/handovers/[^" ;\\]*\.md)'; [[ $ti =~ $r ]] && tag "hpath:${BASH_REMATCH[1]}" ;;
+      r='(/[^" ;\\`'"'"']*/handovers/[^" ;\\`'"'"']*\.md)'; [[ $ti =~ $r ]] && tag "hpath:${BASH_REMATCH[1]}" ;;
   esac
   exit 0
 fi
@@ -61,7 +69,7 @@ get last_assistant_message; m=$REPLY
 m=${m//\\\\/$'\001'}; m=${m//\\n/$'\n'}; m=${m//\\\"/\"}; m=${m//$'\001'/\\}
 sf="$d/handoff-sends-$sid"; n=0; [ -f "$sf" ] && n=$(cat "$sf")
 if ! has ok; then
-  if [[ $m == *"Holding: Reuven said"* ]] && [ ! -f "$d/handoff-held-$sid" ]; then : > "$d/handoff-held-$sid"; exit 0; fi   # one turn only
+  if [[ $m == *"Holding: "*" said"* ]] && [ ! -f "$d/handoff-held-$sid" ]; then : > "$d/handoff-held-$sid"; exit 0; fi   # one turn only
   if [ "$n" -lt 2 ]; then echo $((n+1)) > "$sf"; block "A chat you started is not moved out and checked yet. Move it to the top level (its own chat) and check it started, then say 'Archiving this chat' or 'Staying: <why>'."; fi
   rm -f "$sf"; exit 0
 fi
