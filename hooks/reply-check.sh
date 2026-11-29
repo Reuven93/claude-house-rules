@@ -1,20 +1,20 @@
 #!/bin/bash
-# Checks Claude's final reply against the plain-talk and finish rules (shared rules 1.6, 1.7, 5, 7). Bash only, no jq, no python, no model call.
-# One script, two events:
+# Checks Claude's final reply against the plain-talk and finish rules (house rules 1.6, 1.7, 5, 7; 26/11). Bash only, no jq, no python, no model call.
+# One script, two events (registered in settings.json by the owner of that file, not here):
 #   PostToolUse (Edit|Write|MultiEdit|NotebookEdit) -> records the edited file path for this chat/turn (state folder, changed-<session>)
 #   Stop                                            -> checks the reply; if something is wrong, sends it back ONCE ({"decision":"block"}) so Claude rewrites it
-# Checks: (a) banned words outside code, backticks, paths and URLs; (b) too long; (c) files changed but no "Review:" line;
-#         (d) reply says done but changed files are uncommitted or the branch is unpushed. The record is cleared after every Stop.
+# Checks: (a) banned words outside code, backticks, paths and URLs; (b) too long. (Review-line check removed 29/11/2026.)
+#         The record is cleared after every Stop.
 # Helper events (agent_id set) are ignored. stop_hook_active true -> never sends back twice.
 
 # ---- easy to edit -------------------------------------------------------------------------------------------------
-BANNED='subagents?|compacting|compaction|hooks?|worktrees?|MCP|context window|tokens|harness|house rules'
-
+BANNED='subagents?|compacting|compaction|hooks?|worktrees?|MCP|context window|harness'
+# add to BANNED after the rename of "house rules" to "shared rules":  house rules
 MAXLINES=15    # more than this many non-empty prose lines (outside code blocks and tables) -> too long
 # files that never need a Review line (path patterns, forward slashes)
 EXEMPT='/handovers/|/memory/|/\.claude/plans/|/scratchpad/|/tmp/|/ACTIVE\.md$'
-FINISH='\b(done|finished|all set|complete|completed|pushed)\b'
 # -------------------------------------------------------------------------------------------------------------------
+[ $# = 0 ] && [ -n "$CLAUDE_PROJECT_DIR" ] && [ -z "$CLAUDE_CODE_REMOTE" ] && grep -qF "$(basename "$0")\\\" global" "${CLAUDE_USER_SETTINGS:-$HOME/.claude/settings.json}" 2>/dev/null && exit 0  # Mac: the "global" copy in ~/.claude/settings.json runs in every folder, also after a folder move (CLAUDE_PROJECT_DIR keeps the start folder), so this repo copy steps aside. Cloud: no global copy, this one runs.
 in=$(cat)  # $(</dev/stdin) reads nothing from the app's pipe on Windows; cat works on both
 get() { REPLY=; local r='"'"$1"'"[[:space:]]*:[[:space:]]*"([^"]*)"'; [[ $in =~ $r ]] && REPLY=${BASH_REMATCH[1]}; }
 get agent_id; [ -n "$REPLY" ] && exit 0
@@ -48,44 +48,19 @@ reasons=()
 
 # a. banned words
 bad=$(printf '%s\n' "$plain" | grep -Eiow "$BANNED" | tr 'A-Z' 'a-z' | sort -u | tr '\n' ',' | sed 's/,$//; s/,/, /g')
-[ -n "$bad" ] && reasons+=("Plain words only: rewrite without these terms: $bad (say 'a helper working in the background', 'clear out old conversation', 'automatic check', 'shared rules', etc.).")
+[ -n "$bad" ] && reasons+=("Plain words only: rewrite without these terms: $bad (say 'a helper working in the background', 'clear out old conversation', 'automatic check', etc.).")
 
 # b. length (tables and blank lines do not count)
 n=$(printf '%s\n' "$prose" | grep -Ev '^[[:space:]]*$|^[[:space:]]*\|' | wc -l | tr -d ' ')
-[ "${n:-0}" -gt "$MAXLINES" ] && reasons+=("Too long ($n lines): 1-3 lines unless asked for detail. Shorten it.")
-
-# c. Review line when real files changed this turn
-need=
-if [ -n "$changed" ]; then
-  while IFS= read -r f; do [ -n "$f" ] && ! printf '%s' "$f" | grep -Eq "$EXEMPT" && need=1; done <<< "$changed"
+skip=
+printf '%s\n' "$m" | grep -Eiq '^[[:space:]]*(\*\*)?Review:|^[[:space:]]*\|.*start group' && skip=1   # relayed plan or review: long on purpose
+get transcript_path; tp=$REPLY
+if [ -z "$skip" ] && [ -n "$tp" ] && [ -f "$tp" ]; then   # last real user prompt asks for detail
+  # Reuven's own typed message: only lines whose origin kind is human; not tool results, not isMeta. Word match on the message text only.
+  lu=$(grep '"type":"user"' "$tp" 2>/dev/null | grep -F '"origin":{"kind":"human"' | grep -v 'tool_use_id' | grep -v '"isMeta":true' | tail -1)
+  printf '%s\n' "$lu" | grep -Eo '"content":"([^"\\]|\\.)*"' | head -1 | grep -Eiqw 'full|detail|review|explain' && skip=1
 fi
-if [ -n "$need" ] && ! printf '%s\n' "$m" | grep -Eiq '^[[:space:]]*(\*\*)?Review:'; then
-  reasons+=("Files were changed this turn but the reply has no 'Review:' line. Add one line starting 'Review:' saying what was checked and what was fixed.")
-fi
-
-# d. says done, but changed files are not committed/pushed
-if [ -n "$changed" ] && printf '%s\n' "$plain" | grep -Eiq "$FINISH"; then
-  repos=; loose=
-  while IFS= read -r f; do
-    [ -z "$f" ] && continue
-    if [ ! -e "$f" ] && [[ $f =~ ^([A-Za-z]):/(.*)$ ]]; then lc=$(printf '%s' "${BASH_REMATCH[1]}" | tr 'A-Z' 'a-z'); f="/$lc/${BASH_REMATCH[2]}"; fi
-    [ -e "$f" ] || continue
-    dir=$(dirname "$f")
-    top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || continue
-    [ -n "$(git -C "$dir" status --porcelain -- "$f" 2>/dev/null)" ] && loose="$loose ${f##*/}"
-    case "
-$repos
-" in *"
-$top
-"*) ;; *) repos="$repos
-$top";; esac
-  done <<< "$changed"
-  while IFS= read -r top; do
-    [ -z "$top" ] && continue
-    a=$(git -C "$top" rev-list --count '@{u}..HEAD' 2>/dev/null); [ "${a:-0}" -gt 0 ] && loose="$loose (${top##*/}: $a commit(s) not pushed)"
-  done <<< "$repos"
-  [ -n "$loose" ] && reasons+=("The reply says the work is done but this is not saved:$loose. Commit and push first, or say why not.")
-fi
+[ -z "$skip" ] && [ "${n:-0}" -gt "$MAXLINES" ] && reasons+=("Too long ($n lines): 1-3 lines unless asked for detail. Shorten it.")
 
 [ ${#reasons[@]} -eq 0 ] && exit 0
 msg=; for x in "${reasons[@]}"; do msg="$msg$x "; done
